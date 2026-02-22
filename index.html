@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Neon Marathon Quest - V2</title>
+    <style>
+        body { background: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; color: white; font-family: 'Courier New', monospace; overflow: hidden; touch-action: manipulation; }
+        canvas { background: #000; border: 2px solid #222; width: 95vw; height: auto; max-height: 70vh; }
+        .info { margin-bottom: 5px; text-align: center; }
+        .controls { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-top: 10px; width: 95%; max-width: 500px; }
+        .btn-control { background: #111; border: 1px solid #444; color: white; padding: 20px; border-radius: 12px; text-align: center; font-size: 1.5rem; user-select: none; }
+        .btn-control:active { background: #333; }
+        .jump-btn { grid-column: span 3; border-color: #fff; }
+    </style>
+</head>
+<body>
+
+    <div class="info">
+        <h3>Nivel: <span id="levelNum">1</span> | Muertes: <span id="deathCount">0</span></h3>
+        <p><small>Usa <b>Espacio</b> o <b>↑</b> para saltar</small></p>
+    </div>
+
+    <canvas id="gameCanvas" width="800" height="400"></canvas>
+
+    <div class="controls">
+        <div id="leftBtn" class="btn-control">◀</div>
+        <div id="rightBtn" class="btn-control">▶</div>
+        <div id="jumpBtn" class="btn-control jump-btn">SALTAR</div>
+    </div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const levelDisplay = document.getElementById('levelNum');
+const deathDisplay = document.getElementById('deathCount');
+
+let currentLevel = 1;
+let deaths = 0;
+let worldWidth = 4000; // Niveles aún más extensos
+let cameraX = 0;
+
+let player = { x: 50, y: 300, width: 25, height: 25, velX: 0, velY: 0, jumping: false, color: "#0FF" };
+let keys = {};
+let platforms = [];
+let traps = [];
+let goal = { x: 3900, y: 320, width: 40, height: 60 };
+let moveLeft = false, moveRight = false;
+
+const levelColors = { 1: "#0FF", 2: "#F0F", 3: "#FF0", 4: "#0F0", 5: "#F30" };
+
+function initLevel(lvl) {
+    player.x = 50; player.y = 300; player.velX = 0; player.velY = 0;
+    player.color = levelColors[lvl] || "#0FF";
+    levelDisplay.innerText = lvl;
+    cameraX = 0;
+    platforms = [];
+    traps = [];
+
+    // Generación de suelo con trampas de caída
+    for(let i=0; i < worldWidth; i += 450) {
+        platforms.push({ x: i, y: 380, w: 300, h: 20 });
+    }
+
+    if (lvl === 1) {
+        for(let i=400; i < worldWidth - 500; i += 600) {
+            platforms.push({ x: i, y: 240, w: 120, h: 15, type: 'moving', dir: 1, range: 150, origin: i });
+            traps.push({ x: i + 100, y: -100, w: 35, h: 35, type: 'faller', active: false });
+        }
+    }
+    // Nivel 5: El ajuste de altura que pediste anteriormente
+    if (lvl === 5) {
+        goal.y = 130; 
+    }
+
+    goal.x = worldWidth - 150;
+}
+
+function die() {
+    deaths++;
+    deathDisplay.innerText = deaths;
+    initLevel(currentLevel);
+}
+
+function update() {
+    // MOVIMIENTO LATERAL
+    if (keys[39] || moveRight) player.velX = 5;
+    else if (keys[37] || moveLeft) player.velX = -5;
+    else player.velX = 0;
+
+    // SALTO: Soporte para Espacio (32) o Flecha Arriba (38)
+    if ((keys[32] || keys[38]) && !player.jumping) { 
+        player.velY = -13.5; 
+        player.jumping = true; 
+    }
+
+    player.velY += 0.8; 
+    player.x += player.velX;
+    player.y += player.velY;
+
+    // CÁMARA
+    cameraX = player.x - canvas.width / 2;
+    if (cameraX < 0) cameraX = 0;
+    if (cameraX > worldWidth - canvas.width) cameraX = worldWidth - canvas.width;
+
+    // COLISIONES
+    player.jumping = true;
+    platforms.forEach(p => {
+        if (player.x < p.x + p.w && player.x + player.width > p.x &&
+            player.y + player.height > p.y && player.y + player.height < p.y + p.h + player.velY) {
+            player.y = p.y - player.height;
+            player.velY = 0;
+            player.jumping = false;
+        }
+        if(p.type === 'moving') {
+            p.x += p.dir * 2.5;
+            if(Math.abs(p.x - p.origin) > p.range) p.dir *= -1;
+        }
+    });
+
+    traps.forEach(t => {
+        if(Math.abs(player.x - t.x) < 250 && t.type === 'faller') t.active = true;
+        if(t.active) t.y += 10;
+        if (player.x < t.x + t.w && player.x + player.width > t.x && 
+            player.y < t.y + t.h && player.y + player.height > t.y) die();
+    });
+
+    if (player.y > canvas.height || player.x < 0) die();
+    if (player.x > goal.x && player.y < goal.y + goal.h) {
+        currentLevel++;
+        if(currentLevel > 5) { alert("¡MAESTRO DEL NEÓN!"); currentLevel = 1; deaths = 0; }
+        initLevel(currentLevel);
+    }
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.save();
+    ctx.translate(-cameraX, 0);
+
+    // Dibujar Suelo/Plataformas
+    platforms.forEach(p => {
+        ctx.fillStyle = "#222";
+        ctx.fillRect(p.x, p.y, p.w, p.h);
+        ctx.strokeStyle = player.color;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(p.x, p.y, p.w, p.h);
+    });
+
+    // Dibujar Trampas
+    ctx.fillStyle = "#FF0000";
+    traps.forEach(t => { ctx.fillRect(t.x, t.y, t.w, t.h); });
+
+    // Dibujar Meta
+    ctx.fillStyle = "#FFF";
+    ctx.shadowBlur = 20; ctx.shadowColor = "#FFF";
+    ctx.fillRect(goal.x, goal.y, goal.w, goal.h);
+
+    // Dibujar Jugador
+    ctx.fillStyle = player.color;
+    ctx.shadowBlur = 15; ctx.shadowColor = player.color;
+    ctx.fillRect(player.x, player.y, player.width, player.height);
+
+    ctx.restore();
+}
+
+function loop() { update(); draw(); requestAnimationFrame(loop); }
+
+window.addEventListener("keydown", (e) => { keys[e.keyCode] = true; });
+window.addEventListener("keyup", (e) => { keys[e.keyCode] = false; });
+
+const setupBtn = (id) => {
+    const btn = document.getElementById(id);
+    btn.addEventListener("touchstart", (e) => { 
+        e.preventDefault(); 
+        if(id === 'jumpBtn') { if(!player.jumping) player.velY = -13.5; } 
+        else { if(id === 'leftBtn') moveLeft = true; if(id === 'rightBtn') moveRight = true; } 
+    });
+    btn.addEventListener("touchend", () => { moveLeft = false; moveRight = false; });
+};
+setupBtn('leftBtn'); setupBtn('rightBtn'); setupBtn('jumpBtn');
+
+initLevel(1);
+loop();
+</script>
+</body>
+</html>
